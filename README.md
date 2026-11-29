@@ -8,6 +8,8 @@ PetAR is an Android augmented-reality dog-care simulator made in Unity for AVR40
 2. Open **Assets → Scenes → PetAR**. The menu and care preview run in the Unity Editor.
 3. For the five animated 3D dogs, acquire [Bublisher’s 3D Stylized Animated Dogs Kit](https://assetstore.unity.com/packages/3d/characters/animals/mammals/3d-stylized-animated-dogs-kit-284699) in your Unity account. In **Window → Package Manager → My Assets**, download and import the kit. Keep its default import paths and metadata so the five prefab references resolve in the scene. The vendor models, textures, and animations are supplied through the Asset Store under [Unity’s Asset Store terms](https://unity.com/legal/as-terms).
 
+The PetAR Canvas includes separate CanvasGroup screens, TextMeshPro headings, a dog selection grid, and a horizontal care menu. In Unity Play mode, choose and name a dog, then select **Open care preview** to try the full care flow.
+
 ## Try live AR
 
 Switch the build platform to **Android** and build **PetAR**. Use a 64-bit [ARCore-supported Android device](https://developers.google.com/ar/devices/) with Google Play Services for AR. Camera access is required for live placement.

@@ -13,6 +13,7 @@ public sealed class PetCareUI : MonoBehaviour
     }
 
     private const string SaveKey = "PetAR.CareProfile";
+    public PetCarePanelController panelController;
     public GameObject menu, help, selection, scan, care, pause, summary;
     public Button choose, resume, instructions, helpChoose, helpBack, selectionBack, confirm;
     public Button scanBack, preview, feed, play, rest, pauseButton, unpause, finish, returnToMenu;
@@ -91,16 +92,21 @@ public sealed class PetCareUI : MonoBehaviour
     private void Show(GameObject panel)
     {
         if (UseAR && panel != scan && panel != care) ar.Close();
-        if (current != null)
-            current.SetActive(false);
         current = panel;
-        menu.SetActive(panel == menu);
-        help.SetActive(panel == help);
-        selection.SetActive(panel == selection);
-        scan.SetActive(panel == scan);
-        care.SetActive(panel == care);
-        pause.SetActive(panel == pause);
-        summary.SetActive(panel == summary);
+        if (panelController != null)
+        {
+            panelController.ShowScenePanel(panel.GetComponent<CanvasGroup>());
+        }
+        else
+        {
+            menu.SetActive(panel == menu);
+            help.SetActive(panel == help);
+            selection.SetActive(panel == selection);
+            scan.SetActive(panel == scan);
+            care.SetActive(panel == care);
+            pause.SetActive(panel == pause);
+            summary.SetActive(panel == summary);
+        }
         resume.interactable = pet != null;
         if (UseAR) RefreshAR();
     }
@@ -121,7 +127,7 @@ public sealed class PetCareUI : MonoBehaviour
         for (int i = 0; i < dogs.Length; i++)
         {
             dogs[i].GetComponent<Image>().color = i == selected
-                ? new Color32(222, 235, 255, 255) : Color.white;
+                ? new Color32(204, 230, 234, 255) : Color.white;
             string breed = BreedName(i);
             string tile = breed == "German Shepherd" ? "Shepherd" : breed;
             dogs[i].GetComponentInChildren<Text>(true).text = i == selected ? $"{tile} ✓" : tile;
