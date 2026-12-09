@@ -12,7 +12,6 @@ using UnityEngine.Android;
 
 public sealed class PetCareAR : MonoBehaviour
 {
-    public XRReferenceImageLibrary cards;
     public GameObject[] dogModels = new GameObject[5];
     public string[] breedNames = new string[5];
     public enum DogAction { Idle = 0, Play = 1, Feed = 5, Rest = 7 }
@@ -21,7 +20,6 @@ public sealed class PetCareAR : MonoBehaviour
     public Camera sceneCamera;
     public Camera nonARCamera;
     public ARSession session;
-    public ARTrackedImageManager tracker;
     public ARPlaneManager planes;
     public ARRaycastManager raycaster;
     public ARAnchorManager anchors;
@@ -29,19 +27,25 @@ public sealed class PetCareAR : MonoBehaviour
     public static bool IsPhone => !Application.isEditor && Application.isMobilePlatform;
     public string Status { get; private set; }
     public bool CameraOpen { get; private set; }
-    public bool Ready => ModelAvailable && (surfaceAnchor != null
-        ? surfaceAnchor.trackingState == TrackingState.Tracking : matchingCard != null);
-    public bool CanInteract => Ready && dogAnimator != null && action == null;
+    public bool IsOpening => opening != null;
+    public bool Ready => ModelAvailable && surfaceAnchor != null
+        && surfaceAnchor.trackingState == TrackingState.Tracking;
+    public bool CanInteract => Ready && dogAnimator != null && action == null && !IsMoving;
+    public bool PlaneDebugVisible { get; private set; }
+    public bool IsMoving => dragFinger >= 0 || pendingAnchor != null;
     public bool IsGreeting { get; private set; }
-    public string TargetLabel => surfaceAnchor != null ? "Surface anchored" : "Card tracked";
     public event Action Changed;
     public event Action SurfacePlaced;
 
     private readonly List<ARRaycastHit> rayHits = new List<ARRaycastHit>();
     private readonly List<RaycastResult> uiHits = new List<RaycastResult>();
-    private ARAnchor surfaceAnchor;
+    private ARAnchor surfaceAnchor, pendingAnchor;
+    private Renderer[] dogRenderers;
+    private int dragFinger = -1;
+    private Vector2 dragStart, dragScreenOffset;
+    private Vector3? dragPosition;
+    private float moveTimeout;
     private Coroutine opening;
-    private ARTrackedImage matchingCard;
     private GameObject dog, marker, foodBowl;
     private Animator dogAnimator;
     private Transform muzzle;
@@ -73,8 +77,8 @@ public sealed class PetCareAR : MonoBehaviour
             && ARSession.state != ARSessionState.SessionTracking)
         {
             SetMode(nonARMode);
-            SetStatus("AR is unavailable on this device.");
             opening = null;
+            SetStatus("AR is unavailable on this device.");
             yield break;
         }
 #if UNITY_ANDROID && !UNITY_EDITOR
@@ -85,15 +89,15 @@ public sealed class PetCareAR : MonoBehaviour
             callbacks.PermissionGranted += _ => replied = true;
             callbacks.PermissionDenied += _ => replied = true;
             callbacks.PermissionDeniedAndDontAskAgain += _ => replied = true;
-            SetStatus("Allow camera access to scan the card.");
+            SetStatus("Allow camera access to place your dog.");
             Permission.RequestUserPermission(Permission.Camera, callbacks);
             var deadline = Time.realtimeSinceStartup + 60f;
             yield return new WaitUntil(() => replied || Time.realtimeSinceStartup >= deadline
                 || Permission.HasUserAuthorizedPermission(Permission.Camera));
             if (!Permission.HasUserAuthorizedPermission(Permission.Camera))
             {
-                SetStatus("Camera access is off. Allow it in device settings and try again.");
                 opening = null;
+                SetStatus("Camera access is off. Allow it in device settings and try again.");
                 yield break;
             }
         }
@@ -101,18 +105,20 @@ public sealed class PetCareAR : MonoBehaviour
         session.gameObject.SetActive(true);
         sceneCamera.gameObject.SetActive(true);
         nonARCamera.gameObject.SetActive(false);
-        planes.enabled = raycaster.enabled = anchors.enabled = tracker.enabled = true;
-        if (planes.subsystem == null && tracker.subsystem == null)
+        planes.planesChanged += OnPlanesChanged;
+        planes.enabled = raycaster.enabled = anchors.enabled = true;
+        UpdatePlaneDebug();
+        if (planes.subsystem == null || raycaster.subsystem == null || anchors.subsystem == null)
         {
             opening = null;
             Close();
-            SetStatus("This device does not support plane or card tracking.");
+            SetStatus("This device does not support AR surface placement.");
             yield break;
         }
         SetMode(scanMode);
         CameraOpen = true;
         opening = null;
-        SetStatus("Move the phone slowly to find a flat surface or scan the matching card.");
+        SetStatus("Move your phone slowly over a floor or tabletop.");
     }
 
     public void ShowDog(bool value)
@@ -195,12 +201,17 @@ public sealed class PetCareAR : MonoBehaviour
         CameraOpen = false;
         surfacePlacementReported = false;
         if (marker != null) marker.SetActive(false);
-        matchingCard = null;
         showDog = false;
         if (surfaceAnchor != null) Destroy(surfaceAnchor.gameObject);
         surfaceAnchor = null;
-        if (tracker != null) tracker.enabled = false;
-        if (planes != null) planes.enabled = false;
+        ResetDrag();
+        if (pendingAnchor != null) Destroy(pendingAnchor.gameObject);
+        pendingAnchor = null;
+        if (planes != null)
+        {
+            planes.planesChanged -= OnPlanesChanged;
+            planes.enabled = false;
+        }
         if (raycaster != null) raycaster.enabled = false;
         if (anchors != null) anchors.enabled = false;
         if (sceneCamera != null) sceneCamera.gameObject.SetActive(false);
@@ -214,6 +225,7 @@ public sealed class PetCareAR : MonoBehaviour
         }
         dog = null;
         dogAnimator = null;
+        dogRenderers = null;
         muzzle = null;
         foodBowl = null;
         Status = "";
@@ -242,6 +254,32 @@ public sealed class PetCareAR : MonoBehaviour
         }
     }
 
+    public void SetPlaneDebug(bool visible)
+    {
+        PlaneDebugVisible = visible;
+        UpdatePlaneDebug();
+        Changed?.Invoke();
+    }
+
+    private void OnPlanesChanged(ARPlanesChangedEventArgs args)
+    {
+        foreach (var plane in args.added)
+            SetPlaneVisibility(plane);
+    }
+
+    private void UpdatePlaneDebug()
+    {
+        if (planes == null) return;
+        foreach (var plane in planes.trackables)
+            SetPlaneVisibility(plane);
+    }
+
+    private void SetPlaneVisibility(ARPlane plane)
+    {
+        foreach (var renderer in plane.GetComponentsInChildren<Renderer>(true))
+            renderer.forceRenderingOff = !PlaneDebugVisible;
+    }
+
     private bool TryGetSurface(Vector2 position, out ARRaycastHit hit, out ARPlane plane)
     {
         if (raycaster.Raycast(position, rayHits, TrackableType.PlaneWithinPolygon))
@@ -257,6 +295,87 @@ public sealed class PetCareAR : MonoBehaviour
         hit = default;
         plane = null;
         return false;
+    }
+
+    private void UpdateDrag()
+    {
+        if (pendingAnchor != null || dogRenderers == null || dogRenderers.Length == 0) return;
+
+        for (int i = 0; i < Input.touchCount; i++)
+        {
+            Touch touch = Input.GetTouch(i);
+            if (dragFinger < 0)
+            {
+                if (touch.phase != TouchPhase.Began || TouchOverUI(touch.position) ||
+                    (action != null && !IsGreeting)) continue;
+                var bounds = BoundsOf(dogRenderers);
+                bounds.Expand(.035f);
+                if (!bounds.IntersectRay(sceneCamera.ScreenPointToRay(touch.position))) continue;
+                dragFinger = touch.fingerId;
+                dragStart = touch.position;
+                dragScreenOffset = (Vector2)sceneCamera.WorldToScreenPoint(surfaceAnchor.transform.position) - touch.position;
+                return;
+            }
+
+            if (touch.fingerId != dragFinger) continue;
+            if (touch.phase == TouchPhase.Canceled)
+            {
+                ResetDrag();
+                return;
+            }
+
+            bool ending = touch.phase == TouchPhase.Ended;
+            if ((dragPosition.HasValue || (touch.position - dragStart).sqrMagnitude >= 64f) &&
+                !TouchOverUI(touch.position) &&
+                TryGetSurface(touch.position + dragScreenOffset, out var hit, out var plane))
+            {
+                dragPosition = hit.pose.position;
+                if (ending)
+                {
+                    pendingAnchor = anchors.AttachAnchor(plane, hit.pose);
+                    if (pendingAnchor != null) moveTimeout = Time.unscaledTime + 3f;
+                }
+            }
+
+            if (ending)
+            {
+                dragFinger = -1;
+                if (pendingAnchor == null) dragPosition = null;
+            }
+            return;
+        }
+
+        ResetDrag();
+    }
+
+    private void ResolvePendingMove()
+    {
+        if (pendingAnchor == null)
+        {
+            if (dragFinger < 0) dragPosition = null;
+            return;
+        }
+        if (pendingAnchor.trackingState == TrackingState.Tracking)
+        {
+            if (surfaceAnchor != null) Destroy(surfaceAnchor.gameObject);
+            surfaceAnchor = pendingAnchor;
+        }
+        else if (Time.unscaledTime < moveTimeout)
+        {
+            return;
+        }
+        else
+        {
+            Destroy(pendingAnchor.gameObject);
+        }
+        pendingAnchor = null;
+        dragPosition = null;
+    }
+
+    private void ResetDrag()
+    {
+        dragFinger = -1;
+        dragPosition = null;
     }
 
     private bool UpdateMarker(bool searching)
@@ -290,26 +409,13 @@ public sealed class PetCareAR : MonoBehaviour
     {
         if (!CameraOpen) return;
 
-        matchingCard = null;
-        bool wrongCard = false;
-        string target = CardName(selection);
-        foreach (var tracked in tracker.trackables)
-        {
-            if (tracked.trackingState != TrackingState.Tracking) continue;
-            if (tracked.referenceImage.name == target)
-            {
-                matchingCard = tracked;
-                break;
-            }
-            wrongCard = true;
-        }
-
+        ResolvePendingMove();
         bool hasPlane = false;
         foreach (var plane in planes.trackables)
             if (plane.trackingState == TrackingState.Tracking) { hasPlane = true; break; }
         if (!showDog)
         {
-            SetMode(hasPlane || matchingCard != null || surfaceAnchor != null ? placeMode : scanMode);
+            SetMode(hasPlane || surfaceAnchor != null ? placeMode : scanMode);
             if (hasPlane && surfaceAnchor == null) TryPlaceOnTouch();
         }
 
@@ -317,8 +423,9 @@ public sealed class PetCareAR : MonoBehaviour
 
         if (Ready)
         {
-            SetStatus(surfaceAnchor != null ? "Surface ready." : "Matching card found.");
-            if (!showDog && surfaceAnchor != null && !surfacePlacementReported)
+            if (showDog && dog != null) UpdateDrag();
+            SetStatus(IsMoving ? "Moving your dog…" : "Surface ready.");
+            if (!showDog && !surfacePlacementReported)
             {
                 surfacePlacementReported = true;
                 SurfacePlaced?.Invoke();
@@ -328,21 +435,21 @@ public sealed class PetCareAR : MonoBehaviour
         else
         {
             CancelAction();
+            if (dragFinger >= 0) ResetDrag();
             if (dog != null && dog.activeSelf) dog.SetActive(false);
             if (showDog) SetStatus("Tracking lost. Move back toward the placement area.");
-            else if (!ModelAvailable && (matchingCard != null || surfaceAnchor != null))
+            else if (!ModelAvailable && surfaceAnchor != null)
                 SetStatus("Tracking ready. Assign the 3D model for this dog.");
             else if (surfaceAnchor != null) SetStatus("Holding the placement spot…");
             else if (markerVisible) SetStatus("Tap the ring to place your dog.");
-            else if (hasPlane) SetStatus("Aim at the detected surface, or scan the matching card.");
-            else if (wrongCard) SetStatus($"Show card {(char)('A' + selection)} for this dog.");
-            else SetStatus("Move the phone slowly to find a flat surface or scan the matching card.");
+            else if (hasPlane) SetStatus("Aim the center of your screen at the detected surface.");
+            else SetStatus("Move your phone slowly over a floor or tabletop.");
         }
     }
 
     private void PositionDog()
     {
-        var target = surfaceAnchor != null ? surfaceAnchor.transform : matchingCard.transform;
+        var target = surfaceAnchor.transform;
         bool firstPlacement = dog == null;
         if (firstPlacement)
         {
@@ -351,6 +458,7 @@ public sealed class PetCareAR : MonoBehaviour
             dogAnimator = model.GetComponentInChildren<Animator>();
             if (dogAnimator != null) dogAnimator.applyRootMotion = false;
             FitModel(model.transform);
+            dogRenderers = model.GetComponentsInChildren<Renderer>();
             foreach (var bone in model.GetComponentsInChildren<Transform>())
             {
                 if (bone.name != "DEF-nose") continue;
@@ -367,7 +475,7 @@ public sealed class PetCareAR : MonoBehaviour
             Vector3 facing = Vector3.ProjectOnPlane(sceneCamera.transform.position - target.position, Vector3.up);
             dogHeading = facing.sqrMagnitude > .001f ? Quaternion.LookRotation(facing) : Quaternion.identity;
         }
-        dog.transform.SetPositionAndRotation(target.position + Vector3.up * .004f, dogHeading);
+        dog.transform.SetPositionAndRotation((dragPosition ?? target.position) + Vector3.up * .004f, dogHeading);
         if (!dog.activeSelf) dog.SetActive(true);
         if (firstPlacement && dogAnimator != null)
         {
@@ -400,6 +508,4 @@ public sealed class PetCareAR : MonoBehaviour
         Status = message;
         Changed?.Invoke();
     }
-
-    public static string CardName(int index) => $"Caregiver-{(char)('A' + index)}";
 }

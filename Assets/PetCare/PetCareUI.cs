@@ -1,4 +1,5 @@
 using System;
+using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -22,13 +23,16 @@ public sealed class PetCareUI : MonoBehaviour
     public Text selectionMessage, feedback, petTitle, summaryTitle, summaryText, scanTitle;
     public Text[] meterLabels;
     public Image[] meterFills;
-    public Image petImage, scanCard;
-    public Sprite[] dogPortraits, caregiverCards;
+    public Image petImage, placementPortrait;
+    public Sprite[] dogPortraits;
 
     public PetCareAR ar;
     public Image fullBackdrop, scanBackground, careBackground;
     public GameObject scanIllustration, careIllustration;
     public Text scanStatus, careSubtitle;
+    public Button placementDebug, careDebug;
+
+    private Vector2 choosePosition, continuePosition;
 
     private Pet pet;
     private GameObject current;
@@ -56,6 +60,10 @@ public sealed class PetCareUI : MonoBehaviour
         if (pet != null && (pet.dog < 0 || pet.dog >= dogs.Length || string.IsNullOrWhiteSpace(pet.name)))
             pet = null;
 
+        choosePosition = ((RectTransform)choose.transform).anchoredPosition;
+        continuePosition = ((RectTransform)resume.transform).anchoredPosition;
+        if (placementDebug != null) placementDebug.onClick.AddListener(TogglePlaneDebug);
+        if (careDebug != null) careDebug.onClick.AddListener(TogglePlaneDebug);
         choose.onClick.AddListener(ChooseDog);
         resume.onClick.AddListener(() => OpenScan(true));
         instructions.onClick.AddListener(() => Show(help));
@@ -107,8 +115,47 @@ public sealed class PetCareUI : MonoBehaviour
             pause.SetActive(panel == pause);
             summary.SetActive(panel == summary);
         }
-        resume.interactable = pet != null;
+        UpdateMenuActions();
+        UpdateDebugButtons();
         if (UseAR) RefreshAR();
+    }
+
+    private void LateUpdate()
+    {
+        if (current != menu || Screen.height <= 0) return;
+        var canvas = (RectTransform)transform;
+        var screen = (RectTransform)menu.transform;
+        var frame = (RectTransform)screen.parent;
+        float safeTop = canvas.rect.yMin + canvas.rect.height * (Screen.safeArea.yMax / Screen.height);
+        float topInFrame = frame.InverseTransformPoint(canvas.TransformPoint(0, safeTop, 0)).y;
+        Vector2 position = screen.anchoredPosition;
+        position.y = topInFrame - frame.rect.yMax;
+        if (screen.anchoredPosition != position) screen.anchoredPosition = position;
+    }
+
+    private void UpdateMenuActions()
+    {
+        bool hasProfile = pet != null;
+        resume.interactable = hasProfile;
+        ((RectTransform)resume.transform).anchoredPosition = hasProfile ? choosePosition : continuePosition;
+        ((RectTransform)choose.transform).anchoredPosition = hasProfile ? continuePosition : choosePosition;
+    }
+
+    private void TogglePlaneDebug()
+    {
+        if (UseAR) ar.SetPlaneDebug(!ar.PlaneDebugVisible);
+    }
+
+    private void UpdateDebugButtons()
+    {
+        if (placementDebug == null || careDebug == null) return;
+        bool visible = UseAR && ar.CameraOpen;
+        placementDebug.gameObject.SetActive(visible);
+        careDebug.gameObject.SetActive(visible);
+        if (!visible) return;
+        string label = ar.PlaneDebugVisible ? "Debug planes: On" : "Debug planes: Off";
+        placementDebug.GetComponentInChildren<TMP_Text>(true).text = label;
+        careDebug.GetComponentInChildren<TMP_Text>(true).text = label;
     }
 
     private void ChooseDog()
@@ -132,7 +179,7 @@ public sealed class PetCareUI : MonoBehaviour
             string tile = breed == "German Shepherd" ? "Shepherd" : breed;
             dogs[i].GetComponentInChildren<Text>(true).text = i == selected ? $"{tile} ✓" : tile;
         }
-        selectionMessage.text = $"Selected: {BreedName(selected)}  /  Caregiver {(char)('A' + selected)}";
+        selectionMessage.text = $"Selected: {BreedName(selected)}";
     }
 
     private string BreedName(int index)
@@ -159,20 +206,23 @@ public sealed class PetCareUI : MonoBehaviour
     private void OpenScan(bool fromSavedProfile)
     {
         scanFromSavedProfile = fromSavedProfile;
-        scanTitle.text = $"Scan Caregiver {(char)('A' + pet.dog)}";
-        scanCard.sprite = caregiverCards[pet.dog];
+        scanTitle.text = $"Place {pet.name}";
+        placementPortrait.sprite = dogPortraits[pet.dog];
         if (UseAR) ar.Close();
         Show(scan);
+        if (UseAR) ScanAction();
     }
 
     private void ScanAction()
     {
-        if (!UseAR || ar.Ready)
+        if (!UseAR)
         {
             OpenCare();
             return;
         }
-        if (!ar.CameraOpen) ar.Open(pet.dog);
+        if (ar.CameraOpen || ar.IsOpening) return;
+        ar.Open(pet.dog);
+        RefreshAR();
     }
 
     private void PlaceDogOnSurface()
@@ -189,16 +239,20 @@ public sealed class PetCareUI : MonoBehaviour
     private void RefreshAR()
     {
         bool live = ar.CameraOpen && (current == scan || current == care);
+        UpdateDebugButtons();
         SetAlpha(fullBackdrop, live ? 0f : 1f);
         SetAlpha(scanBackground, live ? 0f : 1f);
         SetAlpha(careBackground, live ? 0f : 1f);
         scanIllustration.SetActive(!live);
         careIllustration.SetActive(!live);
-        scanStatus.text = string.IsNullOrEmpty(ar.Status) ? "Open the camera to scan a card or a flat surface." : ar.Status;
-        var caption = preview.GetComponentInChildren<Text>(true);
-        caption.text = ar.Ready ? "Start AR care" : ar.CameraOpen ? "Waiting for target" : "Open AR camera";
-        preview.interactable = ar.Ready || !ar.CameraOpen;
-        careSubtitle.text = ar.Ready ? $"Live AR · {ar.TargetLabel}" : "Live AR · Find the placement area";
+        scanStatus.text = string.IsNullOrEmpty(ar.Status) ? "Move your phone slowly over a floor or tabletop." : ar.Status;
+        preview.gameObject.SetActive(!live);
+        if (!live)
+        {
+            preview.GetComponentInChildren<Text>(true).text = ar.IsOpening ? "Starting camera…" : "Open AR camera";
+            preview.interactable = !ar.IsOpening;
+        }
+        careSubtitle.text = ar.Ready ? "Drag your dog to move it" : "Live AR · Find the placement area";
         feed.interactable = play.interactable = rest.interactable = ar.CanInteract;
         if (current == care && !ar.Ready) feedback.text = ar.Status;
         else if (current == care && ar.IsGreeting) feedback.text = $"{pet.name} is happy to see you!";

@@ -76,7 +76,6 @@ public static class PetCareWeek4
         var ui = root.GetComponent<PetCareUI>();
         ui.dogPortraits = Enumerable.Range(1, 5).Select(i => LoadSprite($"Dog{i}.png")).ToArray();
         ui.dogPortraits[0] = LoadSprite("Biscuit.png");
-        ui.caregiverCards = Enumerable.Range(1, 5).Select(i => LoadSprite($"Caregiver{i}.png")).ToArray();
 
         MakeMenu(ui, frame);
         MakeHelp(ui, frame);
@@ -139,15 +138,15 @@ public static class PetCareWeek4
             RequireVisible(ui.selection);
             Require(ui.selectionMessage.text.StartsWith("Enter a name"), "Blank name was accepted.");
             ui.dogs[2].onClick.Invoke();
-            Require(ui.selectionMessage.text.Contains("Caregiver C"), "Dog selection did not update the caregiver.");
+            Require(ui.selectionMessage.text == "Selected: Pug", "Dog selection did not update the selected breed.");
             ui.dogs[0].onClick.Invoke();
             ui.nameInput.text = "Biscuit";
             SaveImage(ui, folder, "02-PetAR-Dog-Selection.png");
 
             ui.confirm.onClick.Invoke();
             RequireVisible(ui.scan);
-            Require(ui.scanTitle.text == "Scan Caregiver A", "Selected caregiver did not carry over.");
-            SaveImage(ui, folder, "03-PetAR-Scan-Instructions.png");
+            Require(ui.scanTitle.text == "Place Biscuit", "The dog name did not carry over to placement.");
+            SaveImage(ui, folder, "03-PetAR-Placement.png");
             ui.preview.onClick.Invoke();
             RequireVisible(ui.care);
             ui.feed.onClick.Invoke();
@@ -173,7 +172,7 @@ public static class PetCareWeek4
             ui.preview.onClick.Invoke();
             Require(ui.meterLabels[2].text.Contains("90%"), "Progress changed after reopening the care screen.");
             File.WriteAllText(Path.Combine(folder, "verification.txt"),
-                "Unity Play mode passed: menu navigation, name validation, dog selection, scan instructions, care actions and meters, pause/resume, summary, and returning to the active profile.");
+                "Unity Play mode passed: menu navigation, name validation, dog selection, surface placement screen, care actions and meters, pause/resume, summary, and returning to the active profile.");
             Debug.Log("PetAR UI checks passed. Evidence written to " + folder);
         }
         catch (Exception e) { Debug.LogException(e); }
@@ -254,7 +253,7 @@ public static class PetCareWeek4
         var p = Panel(frame, "Instructions Panel", "How to care", "Get started");
         ui.help = p.gameObject;
         Step(p, "01", "Choose and name your dog", "Pick one of five dogs and give it a name.", 167);
-        Step(p, "02", "Find its caregiver card", "The selected dog has a matching illustrated card.", 322);
+        Step(p, "02", "Place your dog", "Aim at a floor or table, then tap the ring.", 322);
         Step(p, "03", "Feed, play, and rest", "Watch how each action changes the three meters.", 477);
         Label(p, "Care context", "The meters describe your virtual dog's needs.", 50, 668, 620, 50, 25, Slate);
         ui.helpChoose = Action(p, "Choose a dog", 42, 778, 636, 74, true);
@@ -272,7 +271,7 @@ public static class PetCareWeek4
 
     private static void MakeSelection(PetCareUI ui, RectTransform frame)
     {
-        var p = Panel(frame, "Dog Selection Panel", "Choose your dog", "Dog and caregiver card");
+        var p = Panel(frame, "Dog Selection Panel", "Choose your dog", "Breed and name");
         ui.selection = p.gameObject;
         Label(p, "Dog choices", "Choose one of five dogs", 42, 157, 636, 50, 33, Navy, true);
         ui.dogs = new Button[5];
@@ -295,25 +294,23 @@ public static class PetCareWeek4
         input.placeholder = Label(field, "Placeholder", "Enter a name", 22, 0, 591, 76, 28, Slate);
         ui.nameInput = input;
 
-        var assignment = Box(p, "Caregiver assignment panel", 42, 590, 636, 160, Paper);
-        Label(assignment, "Card selection title", "Caregiver card", 25, 24, 586, 42, 30, Navy, true);
-        ui.selectionMessage = Label(assignment, "Selected dog and validation", "Selected: Dog 1  /  Caregiver A",
+        var assignment = Box(p, "Dog selection status", 42, 590, 636, 160, Paper);
+        Label(assignment, "Selection title", "Your dog", 25, 24, 586, 42, 30, Navy, true);
+        ui.selectionMessage = Label(assignment, "Selected dog and validation", "Selected: Dog 1",
             25, 77, 586, 52, 25, Blue, true);
-        ui.confirm = Action(p, "Continue to card setup", 42, 792, 636, 76, true);
+        ui.confirm = Action(p, "Place dog", 42, 792, 636, 76, true);
         ui.selectionBack = Action(p, "Back to menu", 42, 884, 636, 65, false);
     }
 
     private static void MakeScan(PetCareUI ui, RectTransform frame)
     {
-        var p = Panel(frame, "Caregiver Scan Panel", "Caregiver card", "Camera setup");
+        var p = Panel(frame, "Placement UI", "Place your dog", "Augmented reality");
         ui.scan = p.gameObject;
-        ui.scanTitle = Label(p, "Caregiver title", "Scan Caregiver A", 42, 151, 636, 51, 36, Navy, true);
+        ui.scanTitle = Label(p, "Placement title", "Place your dog", 42, 151, 636, 51, 36, Navy, true);
         var scanFrame = Box(p, "Scan Guide Panel", 42, 223, 636, 393, Navy);
-        Box(scanFrame, "Card frame", 194, 46, 248, 260, Paper);
-        Box(scanFrame, "Card accent", 214, 67, 208, 14, Blue);
-        ui.scanCard = Artwork(scanFrame, "Caregiver portrait", ui.caregiverCards[0], 245, 104, 146, 166);
-        Label(scanFrame, "Mode", "CARD PREVIEW", 75, 326, 486, 41, 23, Warm, true, TextAnchor.MiddleCenter);
-        Label(p, "Card instructions", "Lay the matching card flat and keep it in view.", 48, 640, 624, 60, 26, Slate);
+        ui.placementPortrait = Artwork(scanFrame, "Dog portrait", ui.dogPortraits[0], 196, 46, 244, 246);
+        Label(scanFrame, "Mode", "DOG PREVIEW", 75, 326, 486, 41, 23, Warm, true, TextAnchor.MiddleCenter);
+        Label(p, "Placement instructions", "Aim at a floor or tabletop and tap the mint ring.", 48, 640, 624, 60, 26, Slate);
         Label(p, "Preview explanation", "Care preview works without a camera.", 48, 704, 624, 55, 25, Slate);
         ui.preview = Action(p, "Open care preview", 42, 790, 636, 76, true);
         ui.scanBack = Action(p, "Back", 42, 883, 636, 65, false);
@@ -504,5 +501,3 @@ public static class PetCareWeek4
         rounded = LoadSprite("Rounded.png");
     }
 }
-
-

@@ -1,6 +1,6 @@
 # PetAR
 
-PetAR is an Android augmented-reality dog-care simulator made in Unity for AVR404. Pick and name one of five dogs, place it on a detected tabletop or floor or scan a matching caregiver card, then feed, play with, or rest your dog. The care interface shows hunger, happiness, and energy and saves progress on the device.
+PetAR is an Android augmented-reality dog-care simulator made in Unity for AVR404. Pick and name one of five dogs, place it on a detected tabletop or floor, then feed, play with, or rest your dog. The care interface shows hunger, happiness, and energy and saves progress on the device.
 
 ## Open the Unity project
 
@@ -14,6 +14,7 @@ The PetAR Canvas includes separate CanvasGroup screens, TextMeshPro headings, a 
 
 Switch the build platform to **Android** and build **PetAR**. Use a 64-bit [ARCore-supported Android device](https://developers.google.com/ar/devices/) with Google Play Services for AR. Camera access is required for live placement.
 
-1. Choose a dog, enter its name, and open the AR camera.
-2. Aim at a tabletop or floor until the mint placement ring appears, then tap the ring. The dog appears facing you and greets you with a tail wag. For image tracking, print the matching PNG from [Assets/PetCare/Tracking](Assets/PetCare/Tracking) at **10 cm × 10 cm**, scan the card, and tap **Start AR care**.
-3. Tap **Feed** to place the bowl and start the eating animation. Hunger updates when the meal finishes. **Play** and **Rest** play their own reactions and update the care meters.
+1. Choose and name a dog, then tap **Place dog** to open the AR camera. If you already have a saved dog, tap **Continue care**.
+2. Aim at a tabletop or floor until the mint placement ring appears, then tap the ring. The dog appears facing you and greets you with a tail wag.
+3. Touch and hold the dog, drag it to another detected spot, then release. Use **Debug planes** during placement or care to show the tracked surface boundaries. The display starts off, and plane tracking continues when it is hidden.
+4. Tap **Feed** to place the bowl and start the eating animation. Hunger updates when the meal finishes. **Play** and **Rest** play their own reactions and update the care meters.
