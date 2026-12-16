@@ -31,6 +31,9 @@ public sealed class PetCareUI : MonoBehaviour
     public GameObject scanIllustration, careIllustration;
     public Text scanStatus, careSubtitle;
     public Button placementDebug, careDebug;
+    public RectTransform placementFooter, careFooter;
+
+    private Vector3 placementFooterPreviewPosition, careFooterPreviewPosition;
 
     private Vector2 choosePosition, continuePosition;
 
@@ -60,6 +63,8 @@ public sealed class PetCareUI : MonoBehaviour
         if (pet != null && (pet.dog < 0 || pet.dog >= dogs.Length || string.IsNullOrWhiteSpace(pet.name)))
             pet = null;
 
+        if (placementFooter != null) placementFooterPreviewPosition = placementFooter.localPosition;
+        if (careFooter != null) careFooterPreviewPosition = careFooter.localPosition;
         choosePosition = ((RectTransform)choose.transform).anchoredPosition;
         continuePosition = ((RectTransform)resume.transform).anchoredPosition;
         if (placementDebug != null) placementDebug.onClick.AddListener(TogglePlaneDebug);
@@ -122,15 +127,40 @@ public sealed class PetCareUI : MonoBehaviour
 
     private void LateUpdate()
     {
-        if (current != menu || Screen.height <= 0) return;
+        if (Screen.height <= 0) return;
+
         var canvas = (RectTransform)transform;
-        var screen = (RectTransform)menu.transform;
-        var frame = (RectTransform)screen.parent;
-        float safeTop = canvas.rect.yMin + canvas.rect.height * (Screen.safeArea.yMax / Screen.height);
-        float topInFrame = frame.InverseTransformPoint(canvas.TransformPoint(0, safeTop, 0)).y;
-        Vector2 position = screen.anchoredPosition;
-        position.y = topInFrame - frame.rect.yMax;
-        if (screen.anchoredPosition != position) screen.anchoredPosition = position;
+        var layout = (RectTransform)menu.transform.parent;
+        float safeTop = Mathf.Lerp(canvas.rect.yMin, canvas.rect.yMax, Screen.safeArea.yMax / Screen.height);
+        Vector3 position = layout.localPosition;
+        float layoutY = safeTop - layout.rect.yMax;
+        if (!Mathf.Approximately(position.y, layoutY))
+        {
+            position.y = layoutY;
+            layout.localPosition = position;
+        }
+
+        RectTransform controls = current == scan ? placementFooter : current == care ? careFooter : null;
+        if (controls == null) return;
+        if (ar == null || !ar.CameraOpen)
+        {
+            controls.localPosition = current == scan ? placementFooterPreviewPosition : careFooterPreviewPosition;
+            return;
+        }
+
+        float safeBottom = Mathf.Lerp(canvas.rect.yMin, canvas.rect.yMax, Screen.safeArea.yMin / Screen.height);
+        AlignToBottom(controls, canvas.TransformPoint(0, safeBottom, 0));
+    }
+
+    private static void AlignToBottom(RectTransform controls, Vector3 safeBottom)
+    {
+        const float bottomMargin = 24f;
+        Vector3 position = controls.localPosition;
+        float targetY = controls.parent.InverseTransformPoint(safeBottom).y - controls.rect.yMin + bottomMargin;
+        if (Mathf.Approximately(position.y, targetY)) return;
+
+        position.y = targetY;
+        controls.localPosition = position;
     }
 
     private void UpdateMenuActions()
